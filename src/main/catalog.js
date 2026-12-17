@@ -103,10 +103,10 @@ const PRESETS = {
 };
 
 const DEFAULT_SETTINGS = {
-  version: 1,
+  version: 2,
   appearance: { preset: 'dark', bg: PRESETS.dark.bg, opacity: PRESETS.dark.opacity, accent: PRESETS.dark.accent, textMode: 'auto', fontSize: 'm' },
   window: { layer: 'desktop', locked: false, autostart: true, bounds: null },
-  display: { pageSize: 5, translate: true, showOriginal: true, plainKo: true, intervalHours: 6, rotateMin: 30, peekDelay: 2000 },
+  display: { pageSize: 5, translate: true, showOriginal: true, plainKo: true, intervalHours: 6, rotateMin: 30, peekDelay: 1000 },
   journals: JOURNALS.filter(j => j.on).map(j => j.id),
   keywords: DEFAULT_KEYWORDS.map(k => ({ ...k })),
   news: NEWS_SOURCES.filter(s => s.on).map(s => s.id),

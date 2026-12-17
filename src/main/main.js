@@ -74,7 +74,7 @@ function sanitize(s) {
   if (![0, 15, 30, 60].includes(Number(d.rotateMin))) d.rotateMin = 30;
   d.rotateMin = Number(d.rotateMin);
   for (const k of ['translate', 'showOriginal', 'plainKo']) d[k] = d[k] !== false;
-  if (![0, 1000, 1500, 2000, 3000].includes(Number(d.peekDelay))) d.peekDelay = 2000;
+  if (![0, 1000, 1500, 2000, 3000].includes(Number(d.peekDelay))) d.peekDelay = 1000;
   d.peekDelay = Number(d.peekDelay);
   if (!['desktop', 'top'].includes(s.window.layer)) s.window.layer = 'desktop';
   return s;
@@ -488,7 +488,9 @@ function start() {
   const dir = app.getPath('userData');
   setLogFile(path.join(dir, 'app.log'));
   settingsStore = new JsonStore(path.join(dir, 'settings.json'), catalog.DEFAULT_SETTINGS);
+  const savedVersion = Number(settingsStore.data && settingsStore.data.version) || 0;
   settingsStore.data = sanitize(mergeSettings(structuredClone(catalog.DEFAULT_SETTINGS), settingsStore.data));
+  if (savedVersion < 2) { settingsStore.data.display.peekDelay = 1000; settingsStore.data.version = 2; } // 요약 미리보기 기본값 1초로 변경
   settingsStore.save(100);
   cacheStore = new JsonStore(path.join(dir, 'cache.json'), {});
   trStore = new JsonStore(path.join(dir, 'translations.json'), { e: {} });
