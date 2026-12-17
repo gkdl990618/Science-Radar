@@ -1,0 +1,78 @@
+{
+  "name": "science-radar",
+  "productName": "Science Radar",
+  "version": "1.1.0",
+  "description": "바탕화면 과학 동향·논문 위젯",
+  "main": "src/main/main.js",
+  "author": "Yoo Donghyeon",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "@koromix/koffi-win32-x64": "^3.5.0",
+    "fast-xml-parser": "^5.12.1",
+    "koffi": "^3.5.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.scienceradar.widget",
+    "productName": "Science Radar",
+    "copyright": "Copyright © 2026 Yoo Donghyeon",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "!src/main/testhooks.js",
+      "package.json",
+      "!**/node_modules/@koromix/koffi-linux-*/**",
+      "!**/node_modules/koffi/doc/**"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/koffi/**",
+      "**/node_modules/@koromix/**"
+    ],
+    "npmRebuild": false,
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "ScienceRadar-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Science Radar",
+      "uninstallDisplayName": "Science Radar",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gkdl990618/Science-Radar.git"
+  },
+  "homepage": "https://github.com/gkdl990618/Science-Radar"
+}

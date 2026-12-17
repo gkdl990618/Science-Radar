@@ -1,0 +1,61 @@
+name: Windows 빌드·릴리스
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 버전 정하기 (package.json의 앞 두 자리 + 빌드 번호)
+        id: ver
+        shell: bash
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          VERSION="$BASE.${{ github.run_number }}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='$VERSION';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 의존성 설치
+        run: npm ci
+
+      - name: 단위 테스트
+        env:
+          SKIP_LIVE: '1'
+        run: node --test test/unit.test.js
+
+      - name: 앱 패키징
+        run: npx electron-builder --win dir --x64 --publish never
+
+      - name: 설치 파일 만들기 (NSIS)
+        shell: pwsh
+        run: |
+          Remove-Item dist/win-unpacked/resources/app-update.yml -ErrorAction SilentlyContinue
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $nsis /INPUTCHARSET UTF8 "/DVERSION=${{ steps.ver.outputs.version }}" "/DSRCDIR=..\dist\win-unpacked" "/DOUTFILE=..\dist\ScienceRadar-Setup-${{ steps.ver.outputs.version }}.exe" build\installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 릴리스 등록
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Science Radar v${{ steps.ver.outputs.version }}
+          body_path: RELEASE_NOTES.md
+          files: dist/ScienceRadar-Setup-${{ steps.ver.outputs.version }}.exe
+          make_latest: true

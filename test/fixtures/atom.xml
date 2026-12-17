@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Example</title>
+<entry><title type="html">A &lt;i&gt;new&lt;/i&gt; catalyst splits water at room temperature</title><link rel="alternate" href="https://example.org/a1"/><link rel="enclosure" href="https://example.org/a1.mp3"/><id>tag:example.org,2026:a1</id><updated>2026-12-16T09:00:00Z</updated><summary>Researchers report a catalyst. It works well.</summary></entry>
+</feed>

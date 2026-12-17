@@ -1,0 +1,4 @@
+node_modules/
+dist/
+test/fetch-log.txt
+*.log

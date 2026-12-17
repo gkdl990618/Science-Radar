@@ -1,0 +1,23 @@
+/* 요약 미리보기 창: 위젯과 같은 색·글꼴·모서리 */
+.peek-body { overflow: hidden; }
+.peek {
+  margin: 10px;
+  padding: 13px 15px 12px;
+  border-radius: 16px;
+  background: rgba(var(--bg-rgb), var(--bg-a));
+  border: 1px solid var(--frame);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .38);
+  color: var(--fg);
+  animation: peekin .16s ease;
+}
+@keyframes peekin { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.peek .meta { padding-right: 0; margin-bottom: 5px; }
+.peek .pk-title { margin: 0; font-size: 1.1em; font-weight: 720; line-height: 1.42; word-break: keep-all; overflow-wrap: anywhere; }
+.peek .pk-orig { margin-top: 4px; font-size: .8em; line-height: 1.45; color: var(--fg-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.peek .pk-label { display: flex; align-items: center; gap: 6px; margin: 11px 0 5px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .76em; font-weight: 750; color: var(--fg-2); letter-spacing: .02em; }
+.peek .pk-label .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.peek .pk-label .wait { font-weight: 600; color: var(--fg-3); animation: pulse 1.4s ease-in-out infinite; }
+.peek .pk-sum { margin: 0; font-size: .93em; line-height: 1.66; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; white-space: pre-line; }
+.peek .pk-sum.muted { color: var(--fg-2); }
+.peek .pk-foot { margin-top: 10px; font-size: .74em; color: var(--fg-3); display: flex; justify-content: space-between; gap: 8px; }
+.peek .pk-foot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
