@@ -1,7 +1,7 @@
 {
   "name": "science-radar",
   "productName": "Science Radar",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "바탕화면 과학 동향·논문 위젯",
   "main": "src/main/main.js",
   "author": "Yoo Donghyeon",

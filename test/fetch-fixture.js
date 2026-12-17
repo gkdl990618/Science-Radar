@@ -98,6 +98,7 @@ module.exports = async function fixtureFetch(url, opts) {
     return net.fetch(url, opts);
   }
   if (u.host === 'www.ebi.ac.uk') return epmc(url);
+  if (u.host === 'eutils.ncbi.nlm.nih.gov') return net.fetch(url, opts); // PubMed 실제 호출
   if (u.host === 'translate.googleapis.com') return gtx(url);
   if (u.host === 'news.google.com') {
     if (u.pathname.includes('/topic')) return resp(200, rss(cap['gnews-sci']));

@@ -13,6 +13,7 @@ let fetchImpl = null; // 테스트용 교체 함수
 const GAP_MS = {
   'api.crossref.org': 260,          // 공개 풀: 초당 5회, 동시 1건
   'www.ebi.ac.uk': 150,
+  'eutils.ncbi.nlm.nih.gov': 360,  // API 키 없이 초당 3회
   'translate.googleapis.com': 160,
   'news.google.com': 450,
 };

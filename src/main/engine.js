@@ -5,6 +5,11 @@ const { EventEmitter } = require('events');
 const S = require('./sources');
 const { JOURNALS, NEWS_SOURCES } = require('./catalog');
 const { log } = require('./store');
+const P = require('./parse');
+
+const ABS_V = 2;                    // 초록 캐시 형식 (v1의 '없음' 기록은 Europe PMC 장애 때 잘못 남은 것이 많아 다시 조회)
+const ABS_NEG_TTL = 86400e3;        // '초록 없음' 기록 유지 시간
+const ABS_RETRY = 6 * 3600e3;       // 미리보기에서 같은 DOI 재조회 간격
 
 function errText(e) {
   if (!e) return '알 수 없는 오류';
@@ -28,6 +33,7 @@ class Engine extends EventEmitter {
     this.queued = null;
     this.progress = { done: 0, total: 0, running: false };
     this.emitTimer = null;
+    this.absInflight = new Map();
   }
 
   snapshot() {
@@ -153,38 +159,93 @@ class Engine extends EventEmitter {
     d.raw[key] = ids;
   }
 
+  // 초록 캐시 항목이 아직 유효한 '없음' 기록인지 (v2: PubMed 조회 후 기록한 것만 인정)
+  absNegFresh(c, now = Date.now()) {
+    return !!c && !c.s && c.v === ABS_V && now - c.t < ABS_NEG_TTL;
+  }
+
+  applyAbs(doi, c) {
+    const d = this.store.data;
+    const key = doi.toLowerCase();
+    for (const it of Object.values(d.items)) {
+      if (it.doi && it.doi.toLowerCase() === key && c.s) {
+        if (!it.summary) it.summary = c.s;
+        if (!it.detail) it.detail = c.d || '';
+      }
+    }
+  }
+
   async enrichAbstracts() {
     const d = this.store.data;
     const now = Date.now();
     const need = [];
     for (const [key, ids] of Object.entries(d.raw)) {
       if (!(key.startsWith('j:') || (key.startsWith('k:') && !key.endsWith(':news')))) continue;
-      for (const id of ids.slice(0, 30)) {
+      for (const id of ids.slice(0, 60)) {
         const it = d.items[id];
         if (!it || !it.doi || (it.summary && it.detail)) continue;
         if (it.hasAbstract) continue; // Crossref 초록으로 이미 만든 요약
         const c = d.abs[it.doi.toLowerCase()];
-        if (c && c.d !== undefined) {
-          if (c.s) { it.summary = c.s; it.detail = c.d; continue; }
-          if (now - c.t < 3 * 86400e3) continue;
-        }
+        if (c && c.s) { it.summary = it.summary || c.s; it.detail = it.detail || c.d || ''; continue; }
+        if (this.absNegFresh(c, now)) continue;
         need.push(it.doi);
       }
     }
-    const uniq = [...new Set(need)].slice(0, 450);
+    const uniq = [...new Set(need)].slice(0, 600);
     if (!uniq.length) return;
-    const found = await S.abstractsByDoi(uniq);
+    const { found, checked } = await S.abstractsByDoi(uniq);
+    let hit = 0;
     for (const doi of uniq) {
-      const f = found.get(doi.toLowerCase());
-      d.abs[doi.toLowerCase()] = { s: f ? f.summary : '', d: f ? f.detail : '', t: now };
+      const key = doi.toLowerCase();
+      const f = found.get(key);
+      if (f) { d.abs[key] = { s: f.summary, d: f.detail, t: now, v: ABS_V }; hit++; }
+      else if (checked.has(key)) d.abs[key] = { ...(d.abs[key] || {}), s: '', d: '', t: now, v: ABS_V };
     }
-    for (const it of Object.values(d.items)) {
-      if ((!it.summary || !it.detail) && it.doi) {
-        const c = d.abs[it.doi.toLowerCase()];
-        if (c && c.s) { if (!it.summary) it.summary = c.s; if (!it.detail) it.detail = c.d || ''; }
-      }
-    }
+    for (const doi of uniq) { const c = d.abs[doi.toLowerCase()]; if (c && c.s) this.applyAbs(doi, c); }
+    log(`초록 보강: ${uniq.length}편 중 ${hit}편 찾음 (확인 ${checked.size})`);
     this.emitDataSoon();
+  }
+
+  // 미리보기에서 초록이 없는 논문을 바로 조회 (PubMed·Europe PMC → 원문 페이지)
+  fetchAbstract(doi, url, { scrape } = {}) {
+    const key = String(doi || '').toLowerCase();
+    if (!key) return Promise.resolve(null);
+    const d = this.store.data;
+    const c0 = d.abs[key];
+    if (c0 && c0.s) return Promise.resolve(c0);
+    const inflight = this.absInflight.get(key);
+    if (inflight && (!scrape || inflight.scrape)) return inflight.p;
+    const p = (async () => {
+      if (inflight) await inflight.p.catch(() => {});
+      let c = d.abs[key];
+      if (c && c.s) return c;
+      const now = Date.now();
+      if (!(c && c.v === ABS_V && now - c.t < ABS_RETRY)) {
+        const { found, checked } = await S.abstractsByDoi([doi]);
+        const f = found.get(key);
+        if (f) c = { s: f.summary, d: f.detail, t: Date.now(), v: ABS_V };
+        else if (checked.has(key)) c = { ...(c || {}), s: '', d: '', t: Date.now(), v: ABS_V };
+        if (c) d.abs[key] = c;
+      }
+      if ((!c || !c.s) && scrape && !(c && c.pg && Date.now() - c.pg < ABS_NEG_TTL)) {
+        let text = '';
+        try { text = await scrape(url || 'https://doi.org/' + doi); } catch (_) { text = null; }
+        if (typeof text === 'string') { // 문자열이면 페이지를 끝까지 확인한 것 ('' = 초록 못 찾음), 중단되면 undefined
+          const abs = P.cleanPageAbstract(text);
+          c = d.abs[key] || { s: '', d: '', t: Date.now(), v: ABS_V };
+          if (abs.length > 150) { c.s = P.keySummary(abs); c.d = P.detailSummary(abs); c.t = Date.now(); c.v = ABS_V; }
+          else c.pg = Date.now();
+          d.abs[key] = c;
+        }
+      }
+      if (c && c.s) { this.applyAbs(doi, c); this.emitDataSoon(); }
+      this.store.save(1500);
+      return c || null;
+    })();
+    const entry = { p, scrape: !!scrape };
+    this.absInflight.set(key, entry);
+    p.finally(() => { if (this.absInflight.get(key) === entry) this.absInflight.delete(key); }).catch(() => {});
+    return p;
   }
 
   // 설정에서 빠진 저널·키워드·출처 정리, 참조되지 않는 항목 삭제

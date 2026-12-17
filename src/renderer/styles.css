@@ -136,6 +136,19 @@ body.see-through { --card: rgba(0, 0, 0, .16); --card-h: rgba(0, 0, 0, .32); --l
   padding: 1px 0;
 }
 .chips::-webkit-scrollbar { display: none; }
+.chipwrap { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.chipwrap .chips { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); }
+.chipwrap.at-start .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+.chipwrap.at-end .chips { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px); }
+.chipwrap.fits .chips, .chipwrap.at-start.at-end .chips { -webkit-mask-image: none; }
+.chip-arrow {
+  flex: none; width: 22px; height: 24px; padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 7px; background: transparent; color: var(--fg-2);
+}
+.chip-arrow:hover:not(:disabled) { background: var(--card-h); color: var(--fg); }
+.chip-arrow:disabled { opacity: .28; cursor: default; }
+.chipwrap.fits .chip-arrow { display: none; }
 .chip {
   flex: none;
   border: 1px solid var(--line);
@@ -327,6 +340,12 @@ body.dark-text .row select option { background: #fff; color: #111; }
 .kw-card input[type=text]:focus { outline: none; border-color: var(--accent); }
 .kw-card .kw-name { font-weight: 700; }
 .kw-card label { display: block; font-size: .74em; color: var(--fg-3); margin: 4px 0 2px; }
+.kw-card { cursor: grab; touch-action: none; position: relative; }
+.kw-card input[type=text] { cursor: text; }
+.kw-grip { flex: none; width: 16px; display: grid; place-items: center; color: var(--fg-3); cursor: grab; }
+.kw-card:hover .kw-grip { color: var(--fg-2); }
+.kw-card.dragging { cursor: grabbing; z-index: 5; box-shadow: 0 8px 22px rgba(0,0,0,.35); border-color: var(--accent); background: linear-gradient(var(--card-h), var(--card-h)), var(--panel); }
+.sorting .kw-card:not(.dragging) { transition: none; }
 .kw-del { border: 0; background: transparent; color: var(--fg-3); width: 26px; height: 26px; border-radius: 7px; flex: none; }
 .kw-del:hover { background: var(--card-h); color: var(--bad); }
 .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }

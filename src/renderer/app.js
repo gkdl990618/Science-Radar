@@ -6,6 +6,9 @@
 
   const ICON_BACK = '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const ICON_DEL = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const ICON_GRIP = '<svg viewBox="0 0 24 24" width="14" height="14"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></svg>';
+  const ICON_LEFT = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_RIGHT = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const BM_PATH = 'M7 3.8h10a1.2 1.2 0 0 1 1.2 1.2v15.4L12 16.5l-6.2 3.9V5A1.2 1.2 0 0 1 7 3.8z';
   const ICON_BM = `<svg viewBox="0 0 24 24"><path d="${BM_PATH}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
   const ICON_BM_ON = `<svg viewBox="0 0 24 24"><path d="${BM_PATH}" fill="currentColor" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
@@ -296,14 +299,28 @@
   function chips(list, active, onPick) {
     const box = el('div', { class: 'chips' }, list.map(([id, label, title]) =>
       el('button', { class: 'chip' + (id === active ? ' active' : ''), text: label, title: title || label, 'data-id': id, onclick: () => onPick(id) })));
+    const step = dir => box.scrollBy({ left: dir * Math.max(80, box.clientWidth * 0.7), behavior: 'smooth' });
+    const left = el('button', { class: 'chip-arrow', title: '왼쪽으로', svg: ICON_LEFT, onclick: () => step(-1) });
+    const right = el('button', { class: 'chip-arrow', title: '오른쪽으로', svg: ICON_RIGHT, onclick: () => step(1) });
+    const wrap = el('div', { class: 'chipwrap' }, left, box, right);
+    const sync = () => {
+      const max = box.scrollWidth - box.clientWidth;
+      left.disabled = box.scrollLeft <= 1;
+      right.disabled = box.scrollLeft >= max - 1;
+      wrap.classList.toggle('fits', max <= 1);
+      wrap.classList.toggle('at-start', box.scrollLeft <= 1);
+      wrap.classList.toggle('at-end', box.scrollLeft >= max - 1);
+    };
+    box.addEventListener('scroll', sync, { passive: true });
     box.addEventListener('wheel', e => {
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft += e.deltaY; e.preventDefault(); }
     }, { passive: false });
     requestAnimationFrame(() => {
       const a = box.querySelector('.chip.active');
       if (a) box.scrollLeft = Math.max(0, a.offsetLeft - box.clientWidth / 2 + a.offsetWidth / 2);
+      sync();
     });
-    return box;
+    return wrap;
   }
 
   function renderSubbar() {
@@ -709,22 +726,82 @@
     // 키워드
     if (!kwDraft) kwDraft = st.keywords.map(k => ({ ...k }));
     const kwBox = el('div');
+    // 키워드 카드: 빈 곳이나 손잡이를 마우스로 끌어 순서 변경 (순서는 바로 저장, 내용 변경은 '적용'으로 저장)
+    const saveKwOrder = () => {
+      const pos = new Map(kwDraft.map((k, i) => [k.id, i]));
+      const cur = S.settings.keywords;
+      const sorted = cur.slice().sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e3 + cur.indexOf(a)) - (pos.has(b.id) ? pos.get(b.id) : 1e3 + cur.indexOf(b)));
+      if (sorted.some((k, i) => k.id !== cur[i].id)) save({ keywords: sorted });
+    };
+    const startKwDrag = (e, card) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('input, .kw-del')) return;
+      e.preventDefault();
+      const scroller = body;
+      const r0 = card.getBoundingClientRect();
+      const offY = e.clientY - r0.top;
+      let moved = false;
+      let lastY = e.clientY;
+      let raf = 0;
+      try { card.setPointerCapture(e.pointerId); } catch (_) { /* 캡처 실패 시 카드 위에서만 추적 */ }
+      const place = () => {
+        const y = lastY;
+        card.style.transform = '';
+        const others = [...kwBox.children].filter(c => c !== card);
+        let before = null;
+        for (const c of others) {
+          const r = c.getBoundingClientRect();
+          if (y < r.top + r.height / 2) { before = c; break; }
+        }
+        if (before) { if (card.nextSibling !== before) kwBox.insertBefore(card, before); }
+        else if (kwBox.lastChild !== card) kwBox.append(card);
+        const sr = scroller.getBoundingClientRect();
+        if (y < sr.top + 36) scroller.scrollTop -= 10;
+        else if (y > sr.bottom - 36) scroller.scrollTop += 10;
+        const r = card.getBoundingClientRect();
+        card.style.transform = `translateY(${y - offY - r.top}px)`;
+      };
+      const onMove = ev => {
+        lastY = ev.clientY;
+        if (!moved && Math.abs(lastY - e.clientY) < 4) return;
+        if (!moved) { moved = true; card.classList.add('dragging'); kwBox.classList.add('sorting'); }
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); });
+      };
+      const onUp = () => {
+        card.removeEventListener('pointermove', onMove);
+        card.removeEventListener('pointerup', onUp);
+        card.removeEventListener('pointercancel', onUp);
+        cancelAnimationFrame(raf);
+        if (!moved) return;
+        const order = [...kwBox.children].map(c => Number(c.dataset.idx));
+        kwDraft = order.map(i => kwDraft[i]);
+        drawKw();
+        saveKwOrder();
+      };
+      card.addEventListener('pointermove', onMove);
+      card.addEventListener('pointerup', onUp);
+      card.addEventListener('pointercancel', onUp);
+    };
     const drawKw = () => {
       kwBox.textContent = '';
+      kwBox.classList.remove('sorting');
       kwDraft.forEach((k, i) => {
         const inp = (field, ph, cls) => el('input', {
           type: 'text', class: cls || '', value: k[field] || '', placeholder: ph,
           oninput: e => { kwDraft[i][field] = e.target.value; },
         });
-        kwBox.append(el('div', { class: 'kw-card' },
+        const card = el('div', { class: 'kw-card', 'data-idx': String(i) },
           el('div', { class: 'kw-top' },
+            el('span', { class: 'kw-grip', title: '끌어서 순서 바꾸기', svg: ICON_GRIP }),
             inp('name', '키워드 이름', 'kw-name'),
             el('button', { class: 'kw-del', title: '삭제', svg: ICON_DEL, onclick: () => { kwDraft.splice(i, 1); drawKw(); } })),
           el('label', { text: '논문 검색어 (영어, 쉼표로 구분)' }),
           inp('en', 'extracellular vesicle, exosome'),
           el('label', { text: '국내 뉴스 검색어 (OR · "구문" 사용 가능)' }),
           inp('ko', '엑소좀 OR 세포외소포체'),
-        ));
+        );
+        card.addEventListener('pointerdown', e => startKwDrag(e, card));
+        kwBox.append(card);
       });
     };
     drawKw();
@@ -743,7 +820,7 @@
             toast('키워드 적용 · 새로 불러오는 중');
           },
         })),
-      el('div', { class: 'hint', text: '논문은 아래 저널 목록 전체(고IF 50종)에서 제목·초록으로 검색함' }),
+      el('div', { class: 'hint', text: '카드를 마우스로 끌어 순서 변경 (바로 저장) · 논문은 아래 저널 목록 전체(고IF 50종)에서 제목·초록으로 검색함' }),
     ));
 
     // 저널
@@ -918,6 +995,12 @@
     sr.on('settings', s => { S.settings = s; applyAppearance(); render(); });
     sr.on('env', env => { S.env = env; if (S.settingsOpen) buildSettings(); });
     sr.on('open-settings', openSettings);
+    sr.on('bm-abstract', (doi, sum, det) => {
+      const key = String(doi || '').toLowerCase();
+      let hit = false;
+      for (const b of S.bm.items) if (b.doi && b.doi.toLowerCase() === key && !b.summary) { b.summary = sum; b.detail = det; hit = true; }
+      if (hit && S.tab === 'bookmark') render({ resetScroll: false });
+    });
 
     render({ resetScroll: true });
     setInterval(() => { renderFooter(); autoRotateTick(); $('#today').textContent = todayLabel(); }, 60e3);

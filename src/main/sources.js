@@ -105,22 +105,60 @@ async function epmcSearch(query, { sort, pageSize = 40 } = {}) {
   return get(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, { type: 'json', timeout: 45000 });
 }
 
-// DOI로 초록 핵심 문장 보강 (Crossref에 초록이 없는 ACS·Elsevier·일부 Nature 계열)
-async function abstractsByDoi(dois) {
-  const out = new Map();
+const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+
+function absEntry(abs, cites) {
+  return { summary: P.keySummary(abs), detail: P.detailSummary(abs), cites: Number(cites) || 0 };
+}
+
+// PubMed: Elsevier·Cell·ACS·Nature 계열 대부분이 게재 직후 초록과 함께 등록됨
+async function pubmedAbstracts(dois, out, checked) {
+  for (let i = 0; i < dois.length; i += 20) {
+    const chunk = dois.slice(i, i + 20);
+    try {
+      const term = chunk.map(d => `"${d.replace(/"/g, '')}"[doi]`).join(' OR ');
+      const s = await get(`${EUTILS}/esearch.fcgi?${new URLSearchParams({ db: 'pubmed', retmode: 'json', retmax: '60', term, tool: 'ScienceRadar' })}`, { type: 'json', timeout: 30000, retries: 3 });
+      const r = s && s.esearchresult;
+      if (!r || r.ERROR || !Array.isArray(r.idlist)) throw new Error('PubMed 검색 실패');
+      if (r.idlist.length) {
+        const xml = await get(`${EUTILS}/efetch.fcgi?${new URLSearchParams({ db: 'pubmed', retmode: 'xml', id: r.idlist.join(','), tool: 'ScienceRadar' })}`, { timeout: 40000, retries: 3 });
+        for (const a of P.parsePubmedXml(xml)) {
+          const key = a.doi.toLowerCase();
+          if (a.abstract && a.abstract.length > 80 && !out.has(key)) out.set(key, absEntry(a.abstract));
+        }
+      }
+      for (const d of chunk) checked.add(d.toLowerCase());
+    } catch (_) { /* 확인 못 한 DOI는 다음에 다시 시도 */ }
+  }
+}
+
+async function epmcAbstracts(dois, out, checked) {
   for (let i = 0; i < dois.length; i += 15) {
     const chunk = dois.slice(i, i + 15);
     const query = chunk.map(d => `DOI:"${d.replace(/"/g, '')}"`).join(' OR ');
     try {
       const d = await epmcSearch(query, { pageSize: 30 });
-      for (const r of (d && d.resultList && d.resultList.result) || []) {
+      if (!d || !d.resultList) throw new Error('Europe PMC 응답 없음');
+      for (const r of d.resultList.result || []) {
         if (!r.doi) continue;
         const abs = P.stripHtml(r.abstractText || '');
-        out.set(String(r.doi).toLowerCase(), { summary: P.keySummary(abs), detail: P.detailSummary(abs), cites: Number(r.citedByCount) || 0 });
+        const key = String(r.doi).toLowerCase();
+        if (abs.length > 80 && !out.has(key)) out.set(key, absEntry(abs, r.citedByCount));
       }
+      for (const x of chunk) checked.add(x.toLowerCase());
     } catch (_) { /* 다음 묶음 계속 */ }
   }
-  return out;
+}
+
+// DOI로 초록 보강 (Crossref에 초록이 없는 ACS·Elsevier·Cell·일부 Nature 계열)
+// found: 찾은 초록, checked: 조회가 정상적으로 끝난 DOI (서버 장애로 못 본 DOI는 '초록 없음'으로 기록하지 않음)
+async function abstractsByDoi(dois) {
+  const found = new Map();
+  const checked = new Set();
+  await pubmedAbstracts(dois, found, checked);
+  const rest = dois.filter(d => !found.has(d.toLowerCase()));
+  if (rest.length) await epmcAbstracts(rest, found, checked);
+  return { found, checked };
 }
 
 // ----- Google 뉴스: 국내 키워드 뉴스 -----

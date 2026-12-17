@@ -1,7 +1,7 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = ['data', 'status', 'translations', 'settings', 'env', 'open-settings'];
+const EVENTS = ['data', 'status', 'translations', 'settings', 'env', 'open-settings', 'bm-abstract'];
 
 contextBridge.exposeInMainWorld('sr', {
   init: () => ipcRenderer.invoke('init'),

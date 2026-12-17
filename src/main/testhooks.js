@@ -30,6 +30,17 @@ module.exports = function testHooks({ getWin, getPeek, engine }) {
     for (const sc of scenarios) {
       if (sc.size) win.setBounds({ ...win.getBounds(), width: sc.size[0], height: sc.size[1] });
       if (sc.js) await wc.executeJavaScript(sc.js);
+      if (sc.drag) { // [x1,y1,x2,y2] 실제 마우스 입력으로 끌기
+        const [x1, y1, x2, y2] = sc.drag;
+        wc.sendInputEvent({ type: 'mouseMove', x: x1, y: y1 });
+        wc.sendInputEvent({ type: 'mouseDown', x: x1, y: y1, button: 'left', clickCount: 1 });
+        for (let k = 1; k <= 12; k++) {
+          await new Promise(r => setTimeout(r, 40));
+          wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x1 + (x2 - x1) * k / 12), y: Math.round(y1 + (y2 - y1) * k / 12), button: 'left', modifiers: ['leftButtonDown'] });
+        }
+        if (sc.dragShot) { await new Promise(r => setTimeout(r, 300)); fs.writeFileSync(path.join(dir, sc.dragShot + '.png'), (await wc.capturePage()).toPNG()); }
+        wc.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
+      }
       await new Promise(r => setTimeout(r, sc.wait || 1200));
       const ids = await wc.executeJavaScript("[...document.querySelectorAll('#list .card')].map(c => c.dataset.id)");
       ids.forEach(id => visible.add(id));

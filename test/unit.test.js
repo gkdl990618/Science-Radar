@@ -138,6 +138,27 @@ test('Europe PMC 항목 표준화', () => {
   assert.equal(it.cites, 11);
 });
 
+test('PubMed XML: 본문 DOI·초록만 추출 (참고문헌 DOI 제외)', () => {
+  const xml = fs.readFileSync(path.join(__dirname, 'fixtures', 'pubmed.xml'), 'utf8')
+    .replace('</PubmedData>', '<ReferenceList><Reference><ArticleIdList><ArticleId IdType="doi">10.1000/ref</ArticleId></ArticleIdList></Reference></ReferenceList></PubmedData>');
+  const r = P.parsePubmedXml(xml + '<PubmedArticle><MedlineCitation><Article><ELocationID EIdType="doi" ValidYN="Y">10.1/x</ELocationID><Abstract><AbstractText Label="BACKGROUND">A &lt;b&gt; <i>test</i>.</AbstractText><AbstractText Label="RESULTS">Done.</AbstractText></Abstract></Article></MedlineCitation></PubmedArticle>');
+  assert.equal(r.length, 2);
+  assert.equal(r[0].doi, '10.1021/acsnano.6c06638');
+  assert.match(r[0].abstract, /^Copper nanoclusters/);
+  assert.match(r[0].abstract, /\*NO→\*NHO/);
+  assert.doesNotMatch(r[0].abstract, /American Chemical Society/);
+  assert.equal(r[1].abstract, 'A <b> test. Done.');
+  assert.equal(P.cleanPageAbstract('Abstract  Lipid nanoparticles deliver mRNA. © 2026 Elsevier Ltd.'), 'Lipid nanoparticles deliver mRNA.');
+});
+
+test('PubMed 실제 호출: DOI로 초록 찾기, 없는 DOI는 확인됨으로 표시', { timeout: 60000, skip: !!process.env.SKIP_LIVE }, async () => {
+  const { found, checked } = await S.abstractsByDoi(['10.1021/acsnano.6c06638', '10.1016/j.biomaterials.2026.124778', '10.9999/nonexistent.1']);
+  assert.ok(found.get('10.1021/acsnano.6c06638').detail.length > 200);
+  assert.ok(found.has('10.1016/j.biomaterials.2026.124778'));
+  assert.ok(checked.has('10.9999/nonexistent.1'));
+  assert.ok(!found.has('10.9999/nonexistent.1'));
+});
+
 test('카탈로그 무결성', () => {
   const ids = new Set();
   for (const j of JOURNALS) {

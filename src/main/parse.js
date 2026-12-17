@@ -311,6 +311,34 @@ function fromEpmc(r, issnMap) {
   };
 }
 
+// PubMed efetch XML → [{ doi, abstract }] (참고문헌 목록의 DOI는 제외)
+function parsePubmedXml(xml) {
+  const out = [];
+  for (const block of String(xml || '').split(/<PubmedArticle[\s>]/).slice(1)) {
+    const b = block.split('<ReferenceList')[0];
+    const m = b.match(/<ELocationID EIdType="doi"[^>]*>([^<]+)<\/ELocationID>/) || b.match(/<ArticleId IdType="doi">([^<]+)<\/ArticleId>/);
+    if (!m) continue;
+    const doi = decodeEntities(m[1]).trim();
+    const am = b.match(/<Abstract>([\s\S]*?)<\/Abstract>/);
+    let abs = '';
+    if (am) {
+      const parts = [];
+      am[1].replace(/<AbstractText[^>]*>([\s\S]*?)<\/AbstractText>/g, (_, t) => { parts.push(t); return ''; });
+      abs = stripHtml(parts.join(' '));
+    }
+    out.push({ doi, abstract: abs });
+  }
+  return out;
+}
+
+// 원문 페이지에서 가져온 초록 글 정리 (머리말·저작권 문구 제거)
+function cleanPageAbstract(t) {
+  let s = String(t || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(graphical abstract|abstract|summary|significance)\s*[:.]?\s*/i, '');
+  s = s.replace(/\s*(©|Copyright ©).*$/i, '').trim();
+  return s;
+}
+
 function isNatureNews(it) {
   return /\/articles\/d41586-/.test(it.link) && !/^(daily briefing|correction|author correction|publisher correction|retraction|nature'?s? 10)/i.test(it.title || '');
 }
@@ -356,5 +384,5 @@ function normTitleKey(t) {
 module.exports = {
   parseFeed, txt, stripHtml, cleanTitle, cleanAbstract, decodeEntities, parseDate, dateFromParts,
   splitSentences, keySummary, detailSummary, newsSummary, trimKo, koPlain, isResearch, popScore,
-  fromCrossref, fromEpmc, fromNews, isNatureNews, normTitleKey, hash,
+  fromCrossref, fromEpmc, fromNews, parsePubmedXml, cleanPageAbstract, isNatureNews, normTitleKey, hash,
 };

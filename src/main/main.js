@@ -7,6 +7,7 @@ const { JsonStore, log, setLogFile } = require('./store');
 const catalog = require('./catalog');
 const { Engine } = require('./engine');
 const { Translator } = require('./translate');
+const { pageAbstract } = require('./pagefetch');
 const desktop = require('./desktop');
 const http = require('./http');
 
@@ -272,12 +273,35 @@ function placePeek(h) {
   peekWin.setBounds({ x: Math.round(x), y, width: PEEK_W, height });
 }
 
-function peekPayload(p, detailKo, pending) {
+function peekPayload(p, detailKo, pending, loading) {
   const d = settings().display;
   return {
-    token: p.token, item: p.item, tr: p.tr || null, detailKo: detailKo || null, pending: !!pending,
+    token: p.token, item: p.item, tr: p.tr || null, detailKo: detailKo || null, pending: !!pending, loading: !!loading,
     appearance: settings().appearance, plainKo: d.plainKo, translate: d.translate, showOriginal: d.showOriginal,
   };
+}
+
+// 미리보기 내용 보내기 (영어 요약은 번역 후 한 번 더 보냄)
+function sendPeek(req) {
+  const item = req.item;
+  const needTr = settings().display.translate && item.lang === 'en' && item.detail;
+  const cached = needTr ? translator.cachedRaw(item.detail) : null;
+  peekWin.webContents.send('peek:data', peekPayload(req, cached, needTr && !cached));
+  if (needTr && !cached) {
+    translator.raw(item.detail).then(out => {
+      if (peekToken === req.token && peekWin && !peekWin.isDestroyed()) peekWin.webContents.send('peek:data', peekPayload(req, out, false));
+    });
+  }
+}
+
+// 새로 찾은 초록을 같은 DOI의 북마크에도 저장
+function updateBookmarkAbstract(doi, c) {
+  const items = (bmStore && bmStore.data && bmStore.data.items) || [];
+  let changed = false;
+  for (const b of items) {
+    if (b.doi && b.doi.toLowerCase() === doi.toLowerCase() && !b.summary) { b.summary = c.s; b.detail = c.d || ''; changed = true; }
+  }
+  if (changed) { bmStore.save(400); send('bm-abstract', doi, c.s, c.d || ''); }
 }
 
 function cleanPeekItem(it) {
@@ -401,14 +425,23 @@ function setupIpc() {
     const req = { token: Number(p.token) || 0, item, tr: p.tr && typeof p.tr === 'object' ? { t: String(p.tr.t || ''), s: String(p.tr.s || '') } : null };
     peekToken = req.token;
     peekAnchor = { top: Number(p.rect && p.rect.top) || 0 };
-    const needTr = settings().display.translate && item.lang === 'en' && item.detail;
-    const cached = needTr ? translator.cachedRaw(item.detail) : null;
-    peekWin.webContents.send('peek:data', peekPayload(req, cached, needTr && !cached));
-    if (needTr && !cached) {
-      translator.raw(item.detail).then(out => {
-        if (peekToken === req.token && peekWin && !peekWin.isDestroyed()) peekWin.webContents.send('peek:data', peekPayload(req, out, false));
-      });
+    const missing = item.kind === 'paper' && item.doi && !item.summary && !item.detail;
+    if (missing) {
+      const c = engine.store.data.abs[item.doi.toLowerCase()];
+      if (c && c.s) { item.summary = c.s; item.detail = c.d || ''; }
     }
+    if (missing && !item.summary) {
+      peekWin.webContents.send('peek:data', peekPayload(req, null, false, true));
+      const wanted = () => peekToken === req.token;
+      engine.fetchAbstract(item.doi, item.url, { scrape: url => pageAbstract(url, { wanted }) })
+        .catch(() => null)
+        .then(c => {
+          if (c && c.s) { item.summary = c.s; item.detail = c.d || ''; updateBookmarkAbstract(item.doi, c); }
+          if (wanted() && peekWin && !peekWin.isDestroyed()) sendPeek(req);
+        });
+      return;
+    }
+    sendPeek(req);
   });
 
   ipcMain.on('peek:size', (_e, token, h) => {
@@ -421,7 +454,15 @@ function setupIpc() {
 
   ipcMain.on('peek:prefetch', (_e, it) => {
     const item = cleanPeekItem(it);
-    if (item && settings().display.translate && item.lang === 'en' && item.detail) translator.raw(item.detail);
+    if (!item) return;
+    if (item.kind === 'paper' && item.doi && !item.summary && !item.detail) {
+      // 마우스를 올리자마자 PubMed부터 조회 (원문 페이지는 미리보기가 뜬 뒤에만)
+      engine.fetchAbstract(item.doi, item.url).then(c => {
+        if (c && c.s) { updateBookmarkAbstract(item.doi, c); if (settings().display.translate && item.lang === 'en' && c.d) translator.raw(c.d); }
+      }).catch(() => {});
+      return;
+    }
+    if (settings().display.translate && item.lang === 'en' && item.detail) translator.raw(item.detail);
   });
 
   ipcMain.handle('settings:set', (_e, patch) => patchSettings(patch));
